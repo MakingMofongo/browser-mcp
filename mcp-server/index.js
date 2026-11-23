@@ -31,6 +31,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoDir = dirname(__dirname); // parent of mcp-server/
 
 let extensionUpdated = false;
+let channelCheckFailed = null;  // 23 Nov 2026 (Box Desk): was never declared; in this ES module the update-check catch threw ReferenceError and killed the server whenever the channel was unreachable (seen on the new box with outbound blocked)
 let channelVersion = null;
 
 // Keep the installed extension current from the hosted channel. This is the path
