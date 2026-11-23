@@ -217,7 +217,10 @@ function identified(meta) {
 // everything above applies. Which desktop the session is on is read from computer-mcp's
 // session records, matched by the Claude process both servers are children of, so
 // switching desktops there moves the browser here with it on the next command.
-const MAIN_DISPLAY = process.env.BMCP_MAIN_DISPLAY || ':2';
+// Normalise a DISPLAY to ':N': '127.0.0.1:2', 'localhost:2' and ':2.0' are the main ':2' (23 Nov 2026 box move:
+// sessions got DISPLAY=127.0.0.1:2, which read as a separate desktop and locked them out of the main Chrome).
+const normDisplay = (d) => { const m = /^(?:localhost|127\.0\.0\.1|unix)?:(\d+)(?:\.\d+)?$/.exec(String(d || '').trim()); return m ? `:${m[1]}` : d; };
+const MAIN_DISPLAY = normDisplay(process.env.BMCP_MAIN_DISPLAY || ':2');
 const CM_SESSIONS = join(process.env.COMPUTER_MCP_ROOT || '/tmp/computer-mcp', 'sessions');
 const DESKTOP_LABEL = /^desktop :\d+$/;
 let displayCache = { at: 0, value: null };
@@ -233,7 +236,7 @@ function sessionDisplay() {
       if (!best || (r.last || 0) > (best.last || 0)) best = r;
     }
   } catch {}
-  displayCache = { at: Date.now(), value: best ? best.display : null };
+  displayCache = { at: Date.now(), value: best ? normDisplay(best.display) : null };
   return displayCache.value;
 }
 // The desktop this session's browser commands belong to, or null for the main one.
