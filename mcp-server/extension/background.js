@@ -3238,7 +3238,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
 
 // ── File Drop Helper (for drop-zones without <input type="file">) ───────────
 
-async function dropFileOnTarget(tabId, selector, files) {
+async function dropFileOnTarget(tabId, selector, files, filesB64) {
   const fileList = Array.isArray(files) ? files : [files];
 
   // Sweep any stale tags from previous failed runs before tagging fresh
@@ -3303,6 +3303,13 @@ async function dropFileOnTarget(tabId, selector, files) {
       }
     } catch (e) {
       caughtError = e?.message || String(e);
+      // "Not allowed" (no file-URL access) or a debugger held elsewhere: the server
+      // sent the bytes, so put them on the tagged input from the page instead.
+      if (filesB64?.length) {
+        try { await debuggerDetach(tabId); } catch {}
+        const viaPage = await uploadWithoutDebugger(tabId, taggedSel, fileList, filesB64);
+        if (viaPage.ok) result = { ...viaPage, method: 'hidden-input-page', accept: inputInfo.accept, note: `Attached from the page because Chrome refused DOM.setFileInputFiles (${caughtError}).` };
+      }
     } finally {
       // Always remove the tag attribute — success or failure
       try {
@@ -4929,7 +4936,7 @@ async function dispatchCore(port, method, params) {
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       const files = Array.isArray(params.files) ? params.files : [params.files || params.file];
       if (!files[0]) return { ok: false, error: 'files or file required' };
-      return await dropFileOnTarget(tab.id, params.selector || 'body', files);
+      return await dropFileOnTarget(tab.id, params.selector || 'body', files, params.files_b64);
     }
 
     case 'wait': {
@@ -7894,10 +7901,22 @@ async function dispatchCore(port, method, params) {
 
         // Set files on the input using CDP
         const files = Array.isArray(params.files) ? params.files : [params.files || params.file];
-        await cdpSend(tab.id, 'DOM.setFileInputFiles', {
-          nodeId: nodeId,
-          files: files,
-        });
+        try {
+          await cdpSend(tab.id, 'DOM.setFileInputFiles', {
+            nodeId: nodeId,
+            files: files,
+          });
+        } catch (setErr) {
+          // Chrome answers "Not allowed" here when this extension does not have
+          // "Allow access to file URLs": the debugger is attached, but it may not hand
+          // a local path to the page. The server already sent the bytes, so attach
+          // them from the page instead of failing at the last step of a form.
+          await debuggerDetach(tab.id);
+          const viaPage = await uploadWithoutDebugger(tab.id, selector, files, params.files_b64);
+          return viaPage.ok
+            ? { ...viaPage, note: `Attached from the page because Chrome refused DOM.setFileInputFiles (${setErr.message}).` }
+            : { ...viaPage, cdp_error: setErr.message };
+        }
 
         // Portals commonly validate on change and clear the input again. The CDP
         // call succeeding says the file was handed over, not that it was kept,

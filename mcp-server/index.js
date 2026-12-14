@@ -800,14 +800,16 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
     // offscreen document cannot either even with file access granted, and reading
     // through a page needs a tab pointed at the file. This process is Node, running
     // on the same machine as whoever passed the path, and can simply open it. The
-    // extension uses these when the debugger is unavailable and ignores them
-    // otherwise, since CDP takes the path directly.
+    // extension uses these when the debugger is unavailable, or when Chrome refuses
+    // DOM.setFileInputFiles with "Not allowed" (an extension without "Allow access to
+    // file URLs" may not hand local paths to a page), and ignores them otherwise.
     let params = args || {};
-    if (method === 'upload_file' && Array.isArray(params.files) && params.files.length) {
+    const filePaths = Array.isArray(params.files) ? params.files : (params.files || params.file ? [params.files || params.file] : []);
+    if ((method === 'upload_file' || method === 'drop_file') && filePaths.length) {
       const { readFileSync } = await import('fs');
       const { basename } = await import('path');
       const bytes = [];
-      for (const p of params.files) {
+      for (const p of filePaths) {
         try {
           bytes.push({ name: basename(String(p)), b64: readFileSync(String(p)).toString('base64') });
         } catch (e) {
